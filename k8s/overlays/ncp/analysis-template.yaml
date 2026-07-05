@@ -1,0 +1,33 @@
+# Blue-Green 자동 분석 템플릿 — Rollout의 prePromotionAnalysis가 참조한다.
+# preview(신버전) 파드의 5xx 에러율을 인클러스터 Prometheus에서 쿼리해 승격 여부를 판정한다.
+#   - 성공: 에러율 < 5% → Rollout 승격(active 전환)
+#   - 실패: failureLimit 초과 → abort(자동 롤백, active는 구버전 유지)
+#
+# service="api-preview" 로 스코프하여 "신버전만" 측정한다(service-api-preview.yaml 주석 참조).
+# preview에 트래픽이 없으면 에러율 0으로 정상 판정된다(분자·분모 모두 `or vector(0)`로 가드).
+# 의도적 실패 검증은 api-preview Service로 부하/에러를 주입한 뒤 관찰한다
+# (docs/getting-started.md NCP 섹션 참고).
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: api-success-rate
+spec:
+  metrics:
+    - name: error-rate
+      # preview RS가 뜬 직후엔 rate[2m] 샘플이 부족하므로 60s 워밍업 후 측정 시작
+      initialDelay: 60s
+      interval: 30s
+      count: 3                       # 30s 간격 3회 측정
+      successCondition: result[0] < 0.05
+      failureLimit: 2                # 워밍업 후에도 2회 초과해야 abort (일시적 스파이크 허용)
+      provider:
+        prometheus:
+          # kube-prometheus-stack 릴리스명/네임스페이스에 맞게 조정(기본: monitoring 네임스페이스)
+          address: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090
+          # 분자·분모 모두 `or vector(0)`로 빈 벡터를 방지한다. 분모를 가드하지 않으면
+          # 시계열이 아직 없을 때(콜드스타트/무트래픽) clamp_min(빈 벡터,1)=빈 벡터가 되어
+          # result[0]이 범위를 벗어나 measurement 에러 → 건강한 배포가 오abort된다.
+          query: |
+            (sum(rate(http_request_duration_seconds_count{namespace="mcgp", service="api-preview", status=~"5.."}[2m])) or vector(0))
+            /
+            clamp_min(sum(rate(http_request_duration_seconds_count{namespace="mcgp", service="api-preview"}[2m])) or vector(0), 1)

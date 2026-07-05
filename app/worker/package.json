@@ -1,0 +1,11 @@
+{
+  "name": "mcgp-worker",
+  "version": "0.1.0",
+  "private": true,
+  "main": "worker.js",
+  "scripts": { "start": "node worker.js" },
+  "dependencies": {
+    "express": "^4.19.2",
+    "prom-client": "^15.1.3"
+  }
+}

@@ -1,0 +1,38 @@
+# 데모용 인클러스터 Postgres (emptyDir = 임시 저장).
+# 운영에서는 관리형 DB(RDS / NCP Cloud DB) 권장. 데모엔 인클러스터로 충분.
+# emptyDir을 쓰는 이유: AWS/NCP 간 StorageClass 차이를 없애 멀티클라우드 동일성 유지.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  labels: { app: postgres }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: postgres } }
+  template:
+    metadata:
+      labels: { app: postgres }
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports: [{ containerPort: 5432 }]
+          env:
+            - { name: POSTGRES_USER,     valueFrom: { secretKeyRef: { name: app-secrets, key: PG_USER } } }
+            - { name: POSTGRES_PASSWORD, valueFrom: { secretKeyRef: { name: app-secrets, key: PG_PASSWORD } } }
+            - { name: POSTGRES_DB,       valueFrom: { secretKeyRef: { name: app-secrets, key: PG_DB } } }
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+          volumeMounts: [{ name: data, mountPath: /var/lib/postgresql/data }]
+          readinessProbe:
+            exec: { command: ["pg_isready", "-U", "app"] }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+      volumes: [{ name: data, emptyDir: {} }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+spec:
+  selector: { app: postgres }
+  ports: [{ port: 5432, targetPort: 5432 }]

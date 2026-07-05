@@ -1,0 +1,31 @@
+# 이 파일을 terraform.tfvars 로 복사한 뒤 값을 채우세요.
+#
+# 인증은 환경변수로 주입합니다 (이 파일에 키를 넣지 마세요):
+#   export NCLOUD_ACCESS_KEY="..."
+#   export NCLOUD_SECRET_KEY="..."
+#
+# 버전/이미지/스펙은 data source로 자동 조회되므로 아래 "필터 값"만 지정합니다.
+# 빈 결과가 나오면 필터 값을 조정하세요.
+
+region       = "KR"
+zone         = "KR-1"
+cluster_name = "mcgp-ncp"
+vpc_cidr     = "10.20.0.0/16"
+
+# 클러스터 타입(KVM 계열) — 노드 정원에 따라 코드가 달라집니다.
+cluster_type = "SVR.VNKS.STAND.C002.M008.G003"
+
+# 쿠버네티스 버전 필터(prefix). 예: "1.31"
+kubernetes_version = "1.35"
+
+# 워커 노드 이미지/스펙 필터
+image_label  = "ubuntu-24.04"
+product_type = "HICPU" # STAND / HICPU / HIMEM 등 (사양에 따라 다름)
+cpu_count    = "2"
+memory_size  = "4GB"
+storage_size = 100
+
+# 노드풀 오토스케일
+node_desired_size = 2
+node_min          = 1
+node_max          = 3

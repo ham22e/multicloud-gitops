@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SHORTENER — URL 단축 콘솔</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
+
+  <style>
+    :root {
+      --ink:     #0E1417;
+      --panel:   #151E24;
+      --panel-2: #1B262D;
+      --line:    #24333B;
+      --amber:   #FFB000;
+      --amber-2: #FFC24D;
+      --ok:      #3FB950;
+      --warn:    #D29922;
+      --alert:   #F85149;
+      --text:    #E6EDF3;
+      --muted:   #8B9AA4;
+      --faint:   #566670;
+
+      --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      --sans: "Inter", system-ui, -apple-system, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { overflow-x: hidden; max-width: 100%; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: var(--sans);
+      color: var(--text);
+      background:
+        radial-gradient(1100px 420px at 50% -12%, rgba(255,176,0,0.07), transparent 62%),
+        var(--ink);
+      padding: 40px 16px 64px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .console {
+      max-width: 760px;
+      margin: 0 auto;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: 0 24px 60px -28px rgba(0,0,0,0.8), 0 0 0 1px rgba(255,255,255,0.02) inset;
+    }
+
+    .bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      padding: 14px 18px;
+      background: var(--panel-2);
+      border-bottom: 1px solid var(--line);
+    }
+    .brand { display: flex; align-items: center; gap: 11px; }
+    .sig { display: inline-flex; align-items: flex-end; gap: 2px; height: 16px; }
+    .sig i { width: 3px; background: var(--amber); border-radius: 1px; box-shadow: 0 0 6px rgba(255,176,0,0.5); }
+    .sig i:nth-child(1) { height: 6px;  opacity: .55; }
+    .sig i:nth-child(2) { height: 10px; opacity: .8; }
+    .sig i:nth-child(3) { height: 16px; }
+    .wordmark { font-family: var(--mono); font-weight: 700; letter-spacing: 2px; font-size: 14px; }
+    .tag { font-family: var(--mono); font-size: 10.5px; letter-spacing: 1px; color: var(--faint); text-transform: uppercase; margin-top: 2px; }
+
+    .health { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+    .stat { display: inline-flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 11px; }
+    .stat .k { color: var(--faint); letter-spacing: 1px; }
+    .stat .v { color: var(--muted); min-width: 26px; }
+    .dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--faint); transition: background .2s, box-shadow .2s;
+    }
+    .dot.ok    { background: var(--ok);    box-shadow: 0 0 8px rgba(63,185,80,0.7); }
+    .dot.warn  { background: var(--warn);  box-shadow: 0 0 8px rgba(210,153,34,0.7); }
+    .dot.down  { background: var(--alert); box-shadow: 0 0 8px rgba(248,81,73,0.7); }
+    .overall { font-family: var(--mono); font-size: 11px; letter-spacing: .5px; color: var(--muted); padding-left: 12px; border-left: 1px solid var(--line); }
+    .overall.ok { color: var(--ok); } .overall.warn { color: var(--warn); } .overall.alert { color: var(--alert); }
+
+    .hero { padding: 34px 26px 26px; }
+    .thesis { font-size: clamp(24px, 4.6vw, 32px); font-weight: 600; line-height: 1.18; letter-spacing: -0.01em; margin: 0; }
+    .thesis em { color: var(--amber); font-style: normal; }
+    .sub { color: var(--muted); font-size: 14px; line-height: 1.55; margin: 12px 0 22px; max-width: 52ch; }
+
+    .field { display: flex; gap: 10px; }
+    .cmd {
+      flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px;
+      background: var(--ink); border: 1px solid var(--line); border-radius: 10px;
+      padding: 0 14px; transition: border-color .15s, box-shadow .15s;
+    }
+    .cmd:focus-within { border-color: var(--amber); box-shadow: 0 0 0 3px rgba(255,176,0,0.14); }
+    .prompt { color: var(--amber); font-family: var(--mono); font-size: 15px; user-select: none; }
+    .cmd input {
+      flex: 1; min-width: 0; background: transparent; border: none; outline: none;
+      color: var(--text); font-family: var(--mono); font-size: 14.5px; padding: 13px 0;
+    }
+    .cmd input::placeholder { color: var(--faint); }
+    .go {
+      border: none; cursor: pointer; border-radius: 10px; padding: 0 20px;
+      background: var(--amber); color: #1a1200; font-family: var(--sans); font-weight: 600; font-size: 14px;
+      display: inline-flex; align-items: center; gap: 7px; transition: background .15s, transform .05s, box-shadow .15s;
+    }
+    .go:hover { background: var(--amber-2); box-shadow: 0 0 22px -4px rgba(255,176,0,0.6); }
+    .go:active { transform: translateY(1px); }
+    .go span { font-size: 12px; }
+
+    .readout {
+      display: none; margin-top: 16px; align-items: center; gap: 10px; flex-wrap: wrap;
+      min-width: 0; max-width: 100%;
+      background: var(--ink); border: 1px solid var(--line); border-left: 2px solid var(--amber);
+      border-radius: 8px; padding: 12px 14px; font-family: var(--mono); font-size: 14px;
+    }
+    .readout.show { display: flex; }
+    .readout.show:not(.reduced) { animation: fadein .24s ease-out; }
+    .readout.err { border-left-color: var(--alert); color: var(--alert); overflow-wrap: anywhere; }
+    .arrow { color: var(--faint); }
+    .ro-url { min-width: 0; overflow-wrap: anywhere; word-break: break-all; }
+    .ro-prefix { color: var(--muted); }
+    .ro-code { color: var(--amber); font-weight: 700; letter-spacing: 1.5px; }
+    .ro-code .slot { display: inline-block; }
+    .ro-code .slot.locked { animation: pop .16s ease-out; }
+    .copy {
+      margin-left: auto; border: 1px solid var(--line); background: var(--panel-2); color: var(--muted);
+      font-family: var(--mono); font-size: 11px; letter-spacing: .5px; padding: 5px 10px; border-radius: 6px; cursor: pointer;
+      transition: color .15s, border-color .15s;
+    }
+    .copy:hover { color: var(--amber); border-color: var(--amber); }
+    .copy.done { color: var(--ok); border-color: var(--ok); }
+
+    .register { padding: 8px 26px 26px; }
+    .reg-head { display: flex; align-items: baseline; justify-content: space-between; padding: 18px 0 10px; border-top: 1px solid var(--line); }
+    .reg-head h2 { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: .3px; }
+    .reg-head .meta { font-family: var(--mono); font-size: 11px; color: var(--faint); letter-spacing: .5px; }
+
+    table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+    th {
+      text-align: left; font-family: var(--mono); font-size: 10.5px; font-weight: 500;
+      letter-spacing: 1.5px; color: var(--faint); text-transform: uppercase; padding: 8px 10px; border-bottom: 1px solid var(--line);
+    }
+    td { padding: 11px 10px; border-bottom: 1px solid var(--line); font-size: 13px; vertical-align: middle; }
+    tr:last-child td { border-bottom: none; }
+    .col-code { width: 130px; }
+    .col-hits { width: 74px; text-align: right; }
+    .col-age  { width: 62px; }
+    .col-del  { width: 40px; text-align: right; }
+    th.col-hits { text-align: right; }
+
+    .code-link { color: var(--amber); font-family: var(--mono); font-weight: 500; text-decoration: none; letter-spacing: .5px; }
+    .code-link:hover { text-decoration: underline; }
+    .dest { color: var(--muted); font-family: var(--mono); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .hits { color: var(--text); font-family: var(--mono); font-variant-numeric: tabular-nums; text-align: right; }
+    .hits.flash:not(.reduced) { animation: hitflash 1.2s ease-out; }
+    .age { color: var(--faint); font-family: var(--mono); font-size: 12px; }
+    .del {
+      border: none; background: transparent; color: var(--faint); cursor: pointer; font-size: 14px; line-height: 1;
+      padding: 4px 6px; border-radius: 5px; transition: color .12s, background .12s;
+    }
+    .del:hover { color: var(--alert); background: rgba(248,81,73,0.1); }
+    .empty td { color: var(--muted); font-family: var(--mono); font-size: 12.5px; text-align: center; padding: 26px 10px; }
+
+    :focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; border-radius: 4px; }
+
+    @keyframes fadein  { from { opacity: 0; transform: translateY(2px); } to { opacity: 1; transform: none; } }
+    @keyframes pop     { 0% { transform: translateY(-2px); opacity: .5; } 100% { transform: none; opacity: 1; } }
+    @keyframes hitflash{ from { color: var(--amber); } to { color: var(--text); } }
+
+    @media (max-width: 560px) {
+      body { padding: 20px 10px 44px; }
+      .hero { padding: 26px 18px 20px; }
+      .register { padding: 4px 14px 20px; }
+      .field { flex-direction: column; }
+      .go { width: 100%; justify-content: center; padding: 13px; }
+      .col-age, th.col-age, td.col-age { display: none; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      * { animation: none !important; transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <main class="console">
+    <div class="bar">
+      <div class="brand">
+        <span class="sig" aria-hidden="true"><i></i><i></i><i></i></span>
+        <div>
+          <div class="wordmark">SHORTENER</div>
+          <div class="tag">url · redirect · telemetry</div>
+        </div>
+      </div>
+      <div class="health" aria-label="시스템 상태">
+        <div class="stat" data-k="db"><span class="k">DB</span><span class="dot"></span><span class="v">…</span></div>
+        <div class="stat" data-k="cache"><span class="k">CACHE</span><span class="dot"></span><span class="v">…</span></div>
+        <div class="stat" data-k="api"><span class="k">API</span><span class="dot"></span><span class="v">…</span></div>
+        <span class="overall" id="overall">점검 중</span>
+      </div>
+    </div>
+
+    <section class="hero">
+      <h1 class="thesis">긴 링크를 <em>짧은 신호</em>로.</h1>
+      <p class="sub">붙여넣고 단축하면 코드·리다이렉트·조회수·상태를 이 콘솔에서 그대로 관측합니다.</p>
+
+      <div class="field">
+        <div class="cmd">
+          <span class="prompt" aria-hidden="true">⟩</span>
+          <input id="url" type="url" inputmode="url" autocomplete="off" spellcheck="false"
+                 placeholder="https://example.com/very/long/path" aria-label="단축할 URL" />
+        </div>
+        <button class="go" id="go" type="button">단축 <span aria-hidden="true">▸</span></button>
+      </div>
+
+      <div class="readout" id="readout" role="status" aria-live="polite"></div>
+    </section>
+
+    <section class="register">
+      <div class="reg-head">
+        <h2>라우팅 레지스터</h2>
+        <span class="meta">최근 20 · 실시간</span>
+      </div>
+      <table>
+        <colgroup>
+          <col class="col-code" /><col /><col class="col-hits" /><col class="col-age" /><col class="col-del" />
+        </colgroup>
+        <thead>
+          <tr>
+            <th class="col-code">Code</th>
+            <th>Destination</th>
+            <th class="col-hits">Hits</th>
+            <th class="col-age">Age</th>
+            <th class="col-del" aria-label="삭제"></th>
+          </tr>
+        </thead>
+        <tbody id="list"></tbody>
+      </table>
+    </section>
+  </main>
+
+  <script>
+    "use strict";
+    const B62 = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    const $url = document.getElementById("url");
+    const $go = document.getElementById("go");
+    const $readout = document.getElementById("readout");
+    const $list = document.getElementById("list");
+
+    const prevHits = new Map();
+
+    const rand62 = () => B62[Math.floor(Math.random() * 62)];
+
+    function pretty(u) { return String(u).replace(/^https?:\/\//, "").replace(/\/$/, ""); }
+
+    function age(iso) {
+      const t = new Date(iso).getTime();
+      if (!isFinite(t)) return "";
+      const s = Math.max(0, (Date.now() - t) / 1000);
+      if (s < 60) return Math.floor(s) + "s";
+      if (s < 3600) return Math.floor(s / 60) + "m";
+      if (s < 86400) return Math.floor(s / 3600) + "h";
+      return Math.floor(s / 86400) + "d";
+    }
+
+    function lockIn(container, finalStr) {
+      container.textContent = "";
+      const slots = Array.from(finalStr, (ch) => {
+        const s = document.createElement("span");
+        s.className = "slot";
+        s.textContent = ch;
+        container.appendChild(s);
+        return s;
+      });
+      if (reduced) return;
+
+      const start = performance.now();
+      const spin = 240, per = 55;
+      (function frame(now) {
+        let done = true;
+        slots.forEach((s, i) => {
+          if (now - start >= spin + i * per) {
+            if (s.textContent !== finalStr[i]) { s.textContent = finalStr[i]; s.classList.add("locked"); }
+          } else { s.textContent = rand62(); done = false; }
+        });
+        if (!done) requestAnimationFrame(frame);
+      })(start);
+    }
+
+    function showReadout(shortUrl) {
+      const idx = shortUrl.lastIndexOf("/");
+      const prefix = shortUrl.slice(0, idx + 1);
+      const code = shortUrl.slice(idx + 1);
+
+      $readout.className = "readout show" + (reduced ? " reduced" : "");
+      $readout.textContent = "";
+
+      const arrow = document.createElement("span"); arrow.className = "arrow"; arrow.textContent = "→";
+      const urlEl = document.createElement("span"); urlEl.className = "ro-url";
+      const pre = document.createElement("span"); pre.className = "ro-prefix"; pre.textContent = prefix;
+      const codeEl = document.createElement("span"); codeEl.className = "ro-code";
+      urlEl.append(pre, codeEl);
+      const copy = document.createElement("button");
+      copy.className = "copy"; copy.type = "button"; copy.textContent = "복사";
+      copy.addEventListener("click", async () => {
+        try { await navigator.clipboard.writeText(shortUrl); copy.textContent = "복사됨"; copy.classList.add("done"); }
+        catch { copy.textContent = "직접 복사"; }
+        setTimeout(() => { copy.textContent = "복사"; copy.classList.remove("done"); }, 1600);
+      });
+
+      $readout.append(arrow, urlEl, copy);
+      lockIn(codeEl, code);
+    }
+
+    function showError(msg) {
+      $readout.className = "readout show err" + (reduced ? " reduced" : "");
+      $readout.textContent = "⚠ " + msg;
+    }
+
+    async function shorten() {
+      const url = $url.value.trim();
+      if (!url) { $url.focus(); return; }
+      $go.disabled = true;
+      try {
+        const res = await fetch("/api/shorten", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) { showError(data.error || ("요청 실패 (" + res.status + ")")); return; }
+        showReadout(data.shortUrl);
+        $url.value = "";
+        loadLinks();
+      } catch (e) {
+        showError("요청 실패: " + e.message);
+      } finally {
+        $go.disabled = false;
+      }
+    }
+
+    async function loadLinks() {
+      let data;
+      try {
+        const res = await fetch("/api/links");
+        data = await res.json();
+      } catch { return; }
+
+      const links = (data && data.links) || [];
+      const base = (data && data.base) || "";
+      $list.textContent = "";
+
+      if (links.length === 0) {
+        const tr = document.createElement("tr"); tr.className = "empty";
+        const td = document.createElement("td"); td.colSpan = 5;
+        td.textContent = "아직 등록된 경로가 없습니다. 위에서 첫 링크를 단축하세요.";
+        tr.appendChild(td); $list.appendChild(tr);
+        return;
+      }
+
+      const seen = new Set();
+      for (const l of links) {
+        seen.add(l.code);
+        const tr = document.createElement("tr");
+
+        const tdCode = document.createElement("td"); tdCode.className = "col-code";
+        const a = document.createElement("a");
+        a.className = "code-link"; a.href = base + "/" + l.code; a.target = "_blank"; a.rel = "noopener";
+        a.textContent = "/" + l.code;
+        tdCode.appendChild(a);
+
+        const tdDest = document.createElement("td");
+        const dest = document.createElement("div"); dest.className = "dest";
+        dest.textContent = pretty(l.url); dest.title = l.url;
+        tdDest.appendChild(dest);
+
+        const tdHits = document.createElement("td"); tdHits.className = "col-hits";
+        const hits = document.createElement("span"); hits.className = "hits" + (reduced ? " reduced" : "");
+        hits.textContent = l.hits;
+        if (prevHits.has(l.code) && Number(l.hits) > Number(prevHits.get(l.code))) {
+          hits.classList.add("flash");
+        }
+        prevHits.set(l.code, l.hits);
+        tdHits.appendChild(hits);
+
+        const tdAge = document.createElement("td"); tdAge.className = "col-age";
+        const ag = document.createElement("span"); ag.className = "age"; ag.textContent = age(l.created_at);
+        tdAge.appendChild(ag);
+
+        const tdDel = document.createElement("td"); tdDel.className = "col-del";
+        const del = document.createElement("button");
+        del.className = "del"; del.type = "button"; del.dataset.code = l.code;
+        del.title = "삭제"; del.setAttribute("aria-label", "링크 " + l.code + " 삭제"); del.textContent = "✕";
+        tdDel.appendChild(del);
+
+        tr.append(tdCode, tdDest, tdHits, tdAge, tdDel);
+        $list.appendChild(tr);
+      }
+      for (const code of Array.from(prevHits.keys())) if (!seen.has(code)) prevHits.delete(code);
+    }
+
+    async function delLink(code) {
+      if (!confirm("이 링크를 삭제할까요?")) return;
+      try {
+        const res = await fetch("/api/links/" + encodeURIComponent(code), { method: "DELETE" });
+        if (!res.ok) {
+          const d = await res.json().catch(() => ({}));
+          showError("삭제 실패: " + (d.error || res.status));
+          return;
+        }
+        loadLinks();
+      } catch (e) { showError("삭제 실패: " + e.message); }
+    }
+
+    const dotState = { db: "", cache: "", api: "" };
+    function setDot(k, state) {
+      dotState[k] = state;
+      const el = document.querySelector('.stat[data-k="' + k + '"]');
+      if (!el) return;
+      el.querySelector(".dot").className = "dot " + state;
+      el.querySelector(".v").textContent = state === "ok" ? "ok" : state;
+      const s = Object.values(dotState), o = document.getElementById("overall");
+      if (s.includes("down")) { o.textContent = "부분 장애"; o.className = "overall alert"; }
+      else if (s.includes("warn")) { o.textContent = "성능 저하"; o.className = "overall warn"; }
+      else if (s.every((x) => x === "ok")) { o.textContent = "정상 운영"; o.className = "overall ok"; }
+    }
+
+    async function health() {
+      try {
+        const res = await fetch("/healthz");
+        const d = await res.json().catch(() => ({}));
+        setDot("api", res.ok ? "ok" : "down");
+        if (res.ok) {
+          setDot("db", d.status === "ok" ? "ok" : "down");
+          setDot("cache", d.redis === "up" ? "ok" : "warn");
+        } else {
+          setDot("db", "down");
+          setDot("cache", "warn");
+        }
+      } catch {
+        setDot("api", "down"); setDot("db", "down"); setDot("cache", "down");
+      }
+    }
+
+    $go.addEventListener("click", shorten);
+    $url.addEventListener("keydown", (e) => { if (e.key === "Enter") shorten(); });
+    $list.addEventListener("click", (e) => {
+      const btn = e.target.closest(".del");
+      if (btn) delLink(btn.dataset.code);
+    });
+
+    loadLinks(); health();
+    setInterval(health, 5000);
+    setInterval(loadLinks, 8000);
+  </script>
+</body>
+</html>

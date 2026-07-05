@@ -1,0 +1,56 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: mcgp
+
+resources:
+- ../../base
+- sealed-secret.yaml
+- ghcr-pull-sealed.yaml
+
+# 클라우드별 차이만 패치
+# AWS 운영: base의 nginx Ingress를 ALB(AWS Load Balancer Controller)로 전환.
+# rules는 strategic merge 시 통째로 교체되므로 base와 동일하게 전체를 다시 명시(host만 교체).
+patches:
+- patch: |-
+    - { op: replace, path: /data/CLOUD_PROVIDER, value: aws }
+    - { op: replace, path: /data/BASE_URL, value: "https://aws.example.com" }
+  target:
+    kind: ConfigMap
+    name: app-config
+- patch: |-
+    apiVersion: networking.k8s.io/v1
+    kind: Ingress
+    metadata:
+      name: mcgp
+      annotations:
+        alb.ingress.kubernetes.io/scheme: internet-facing
+        alb.ingress.kubernetes.io/target-type: ip
+        alb.ingress.kubernetes.io/listen-ports: '[{"HTTP":80},{"HTTPS":443}]'
+        alb.ingress.kubernetes.io/certificate-arn: "arn:aws:acm:ap-northeast-2:<ACCOUNT_ID>:certificate/<CERT_ID>"
+        alb.ingress.kubernetes.io/ssl-redirect: '443'
+        alb.ingress.kubernetes.io/healthcheck-path: /
+        alb.ingress.kubernetes.io/healthcheck-protocol: HTTP
+    spec:
+      ingressClassName: alb
+      rules:
+        - host: aws.example.com
+          http:
+            paths:
+              - path: /
+                pathType: Prefix
+                backend:
+                  service:
+                    name: frontend
+                    port: { number: 80 }
+
+# CI(GitHub Actions)가 아래 태그를 커밋 SHA로 자동 갱신
+images:
+- name: mcgp-api
+  newName: ghcr.io/OWNER/mcgp-api
+  newTag: latest
+- name: mcgp-frontend
+  newName: ghcr.io/OWNER/mcgp-frontend
+  newTag: latest
+- name: mcgp-worker
+  newName: ghcr.io/OWNER/mcgp-worker
+  newTag: latest

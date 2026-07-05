@@ -1,0 +1,19 @@
+# 단일 진입점 = frontend(nginx). nginx가 내부에서 /api 와 /<code> 리다이렉트를 api로 라우팅.
+# ingressClassName: nginx 는 "어느 클러스터든 ingress-nginx만 깔면 동작"하는 이식 기본값.
+# AWS 운영(primary)은 overlay(k8s/overlays/aws)에서 ALB(AWS Load Balancer Controller)로 전환된다.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: mcgp
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: mcgp.local            # ← 오버레이에서 실제 호스트로 교체
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port: { number: 80 }

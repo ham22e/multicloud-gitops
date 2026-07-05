@@ -1,0 +1,19 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: mcgp
+
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - api.yaml
+  - worker.yaml
+  - frontend.yaml
+  - postgres.yaml
+  - redis.yaml
+  - ingress.yaml
+
+# base는 논리 이미지명(mcgp-api/worker/frontend)만 사용한다.
+# 실제 GHCR 이미지·태그 치환은 각 오버레이의 images: 가 담당한다
+# (CI가 k8s/overlays/aws 의 태그를 커밋 SHA로 갱신). base에 여기서 치환을 두면
+# 오버레이의 name: mcgp-api 매칭이 깨지므로 두지 않는다.

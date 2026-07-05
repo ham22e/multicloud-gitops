@@ -1,0 +1,150 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "k8s/**"
+      - ".github/workflows/ci.yaml"
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "이미지 태그를 갱신할 대상 클라우드 overlay"
+        type: choice
+        options: [aws, ncp, both]
+        default: both
+
+# contents: write → 매니페스트 태그 커밋 / packages: write → GHCR 푸시
+permissions:
+  contents: write
+  packages: write
+
+# 같은 브랜치의 실행을 직렬화: PR을 연달아 머지해도 update-manifests의 태그 커밋
+# push가 서로 non-fast-forward로 충돌하지 않게 한다(진행 중 실행은 취소하지 않고 대기).
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-scan-push:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        service: [api, worker, frontend]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 이미지 이름 계산(소문자)
+        id: img
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          echo "name=ghcr.io/${OWNER}/mcgp-${{ matrix.service }}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: GHCR 로그인
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # 1) 빌드 (로컬 로드 → 스캔 대상 확보, 아직 푸시 안 함)
+      - name: 이미지 빌드
+        uses: docker/build-push-action@v7
+        with:
+          context: app/${{ matrix.service }}
+          load: true
+          tags: |
+            ${{ steps.img.outputs.name }}:${{ github.sha }}
+            ${{ steps.img.outputs.name }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      # 2a) Trivy 리포트 — CRITICAL/HIGH 가시성 확보(차단하지 않음)
+      #     HIGH는 주로 base 이미지/런타임 내장 모듈에서 나와 직접 수정이 어려우므로 리포트만.
+      - name: Trivy 스캔 리포트(CRITICAL/HIGH)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ steps.img.outputs.name }}:${{ github.sha }}
+          format: table
+          exit-code: "0"
+          severity: "CRITICAL,HIGH"
+          ignore-unfixed: true
+
+      # 2b) Trivy 게이트 — CRITICAL 발견 시에만 빌드 실패
+      - name: Trivy 게이트(CRITICAL 차단)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: ${{ steps.img.outputs.name }}:${{ github.sha }}
+          format: table
+          exit-code: "1"
+          severity: "CRITICAL"
+          ignore-unfixed: true
+
+      # 3) 스캔 통과 시 푸시
+      - name: 이미지 푸시
+        run: |
+          docker push ${{ steps.img.outputs.name }}:${{ github.sha }}
+          docker push ${{ steps.img.outputs.name }}:latest
+
+  # 모든 이미지가 빌드/스캔/푸시된 뒤, 매니페스트 태그를 갱신하고 커밋
+  # → ArgoCD가 변경을 감지해 배포 (GitOps)
+  update-manifests:
+    needs: build-scan-push
+    runs-on: ubuntu-latest
+    steps:
+      # fetch-depth: 0 → push 충돌 시 origin/main에 rebase할 수 있게 전체 히스토리 확보
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: kustomize 설치
+        run: |
+          curl -s "https://raw.githubusercontent.com/kubernetes-sigs/kustomize/master/hack/install_kustomize.sh" | bash
+          sudo mv kustomize /usr/local/bin/
+
+      # 대상 클라우드 해석: workflow_dispatch면 입력값, push면 repo variable
+      # DEFAULT_DEPLOY_TARGET(미설정 시 both). both → aws+ncp 양쪽 overlay 갱신.
+      # AWS·NCP 두 클러스터를 함께 운영하므로 기본을 both로 둔다(한쪽만 쓰면 변수로 좁히면 됨).
+      - name: 대상 클라우드 해석
+        id: targets
+        run: |
+          T="${{ github.event.inputs.target }}"
+          [ -z "$T" ] && T="${{ vars.DEFAULT_DEPLOY_TARGET }}"
+          [ -z "$T" ] && T="both"
+          if [ "$T" = "both" ]; then LIST="aws ncp"; else LIST="$T"; fi
+          echo "list=$LIST" >> "$GITHUB_OUTPUT"
+          echo "label=$T"   >> "$GITHUB_OUTPUT"
+          echo "대상: $T ($LIST)"
+
+      - name: 이미지 태그 갱신
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          SHA=${{ github.sha }}
+          for CLOUD in ${{ steps.targets.outputs.list }}; do
+            ( cd k8s/overlays/$CLOUD && \
+              kustomize edit set image \
+                mcgp-api=ghcr.io/$OWNER/mcgp-api:$SHA \
+                mcgp-worker=ghcr.io/$OWNER/mcgp-worker:$SHA \
+                mcgp-frontend=ghcr.io/$OWNER/mcgp-frontend:$SHA )
+          done
+
+      - name: 커밋 & 푸시
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add k8s/overlays
+          # [skip ci] → 이 커밋이 다시 CI를 트리거하지 않도록 (무한 루프 방지)
+          if ! git commit -m "ci: bump ${{ steps.targets.outputs.label }} images to ${{ github.sha }} [skip ci]"; then
+            echo "변경 없음 — 푸시 생략"; exit 0
+          fi
+          # 동시 머지로 원격이 앞서 있으면 push가 non-fast-forward로 거부됨.
+          # origin/${GITHUB_REF_NAME}에 rebase 후 재시도(최대 5회).
+          for i in 1 2 3 4 5; do
+            if git push; then echo "push 성공"; exit 0; fi
+            echo "push 거부 — origin/${GITHUB_REF_NAME}에 rebase 후 재시도 ($i/5)"
+            git pull --rebase origin "${GITHUB_REF_NAME}"
+          done
+          echo "5회 재시도 후에도 push 실패"; exit 1

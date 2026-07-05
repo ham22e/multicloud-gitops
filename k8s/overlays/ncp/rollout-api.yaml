@@ -1,0 +1,57 @@
+# Argo Rollouts 기반 api Blue-Green 배포 (NCP 트랙 전용)
+# base의 api Deployment는 overlay kustomization에서 $patch: delete로 제거하고,
+# 동일 파드 스펙을 이 Rollout으로 대체한다.
+#   - activeService: api          → base의 기존 Service(운영 트래픽)
+#   - previewService: api-preview → 신버전 검증용 Service(service-api-preview.yaml)
+# 승격은 자동 분석(prePromotionAnalysis)이 성공해야 진행된다. autoPromotionEnabled=false로
+# 분석 통과 전까지 트래픽 전환을 막고, AnalysisTemplate(api-success-rate)이 Prometheus를 쿼리해 판정.
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: api
+  labels: { app: api }
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: api }
+  strategy:
+    blueGreen:
+      activeService: api
+      previewService: api-preview
+      # 분석 통과 전 자동 승격 금지 → preview 검증 후에만 active로 전환
+      autoPromotionEnabled: false
+      # 승격 후 구 RS를 10분 유지 → git revert 롤백 시 구 RS를 재사용해 거의 즉시 전환
+      # (기본 30초는 롤백 판단 시간으로 너무 짧다). 이 창 안이면 롤백이 사실상 즉시.
+      scaleDownDelaySeconds: 600
+      # 승격 직전, preview RS를 대상으로 자동 분석 실행 → 실패 시 abort(롤백)
+      prePromotionAnalysis:
+        templates:
+          - templateName: api-success-rate
+  template:
+    metadata:
+      labels: { app: api }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "3000"
+        prometheus.io/path: "/metrics"
+    spec:
+      containers:
+        - name: api
+          image: mcgp-api                # ← kustomize images 트랜스포머가 실제 이미지로 치환(CI가 태그 갱신)
+          ports: [{ containerPort: 3000 }]
+          envFrom:
+            - configMapRef: { name: app-config }
+            - secretRef: { name: app-secrets }
+          readinessProbe:
+            httpGet: { path: /healthz, port: 3000 }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          # liveness는 프로세스 생존만 확인(DB 비의존). /healthz는 DB를 보므로 여기 쓰면
+          # DB 불통 시 파드를 계속 kill해 CrashLoop이 된다. 트래픽 차단은 readiness가 담당.
+          livenessProbe:
+            tcpSocket: { port: 3000 }
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 250m, memory: 256Mi }

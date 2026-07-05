@@ -1,0 +1,26 @@
+# ArgoCD Application — NCP NKS 대상
+# 전제: ArgoCD를 NKS 클러스터에 설치(인클러스터). 따라서 destination은 default.svc.
+# 이 Application이 k8s/overlays/ncp 전체(앱 + TLS Ingress→NCP LB + api Rollout + preview Service
+# + AnalysisTemplate)를 배포한다. NCP Load Balancer는 여기서 GitOps로 프로비저닝된다.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: mcgp-ncp
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/OWNER/multicloud-gitops.git # ← 본인 레포로 (OWNER) 교체
+    targetRevision: main
+    path: k8s/overlays/ncp
+  destination:
+    server: https://kubernetes.default.svc # ArgoCD가 설치된 인클러스터(NKS)
+    namespace: mcgp
+  syncPolicy:
+    automated:
+      prune: true # Git에서 지운 리소스는 클러스터에서도 제거
+      selfHeal: true # 수동 변경(드리프트) 자동 교정
+    syncOptions:
+      - CreateNamespace=true

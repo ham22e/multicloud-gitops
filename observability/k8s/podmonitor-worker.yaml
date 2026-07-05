@@ -1,0 +1,14 @@
+# worker는 Service가 없으므로 PodMonitor로 파드를 직접 수집
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: mcgp-worker
+  namespace: mcgp
+  labels: { app: worker, release: kube-prometheus-stack }
+spec:
+  selector:
+    matchLabels: { app: worker }
+  podMetricsEndpoints:
+    - targetPort: 3001
+      path: /metrics
+      interval: 15s

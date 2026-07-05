@@ -1,0 +1,20 @@
+# NOTE: 공개 저장소용 플레이스홀더입니다.
+# 실제 암호문은 포함하지 않습니다. 사용 시 kubeseal로 직접 생성하세요:
+#   kubectl create secret docker-registry ghcr-pull -n mcgp \
+#     --docker-server=ghcr.io --docker-username=<OWNER> --docker-password=<PAT> \
+#     --dry-run=client -o yaml \
+#   | kubeseal --format yaml --cert pub-cert.pem > ghcr-pull-sealed.yaml
+---
+apiVersion: bitnami.com/v1alpha1
+kind: SealedSecret
+metadata:
+  name: ghcr-pull
+  namespace: mcgp
+spec:
+  encryptedData:
+    .dockerconfigjson: <SEALED_CIPHERTEXT>
+  template:
+    metadata:
+      name: ghcr-pull
+      namespace: mcgp
+    type: kubernetes.io/dockerconfigjson

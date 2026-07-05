@@ -1,0 +1,49 @@
+# Helm 값: kube-prometheus-stack (Prometheus + Grafana + Alertmanager)
+# 설치: observability/install-notes.md 참고
+
+prometheus:
+  prometheusSpec:
+    # 우리가 만든 ServiceMonitor/PodMonitor/PrometheusRule을 네임스페이스 무관하게 모두 수집
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    retention: 7d
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+
+grafana:
+  adminPassword: "admin"   # 데모용. 운영이면 반드시 변경/시크릿화
+  defaultDashboardsTimezone: browser
+  sidecar:
+    dashboards:
+      enabled: true
+      label: grafana_dashboard      # 이 라벨이 붙은 ConfigMap을 대시보드로 자동 임포트
+      searchNamespace: ALL
+    datasources:
+      enabled: true
+  # Loki를 데이터소스로 추가 (로그 탐색)
+  additionalDataSources:
+    - name: Loki
+      type: loki
+      url: http://loki.monitoring.svc.cluster.local:3100
+      access: proxy
+
+alertmanager:
+  alertmanagerSpec:
+    resources:
+      requests: { cpu: 25m, memory: 64Mi }
+  config:
+    route:
+      receiver: "null"
+      group_by: ["alertname", "namespace"]
+      routes:
+        - receiver: "null"
+          matchers: ['severity = "info"']
+    receivers:
+      - name: "null"
+      # 예시) Slack 알림 — 실제 webhook으로 교체 후 위 route.receiver를 slack으로
+      # - name: slack
+      #   slack_configs:
+      #     - api_url: "https://hooks.slack.com/services/XXX/YYY/ZZZ"
+      #       channel: "#alerts"
+      #       title: "{{ .CommonLabels.alertname }}"

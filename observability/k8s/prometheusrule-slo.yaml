@@ -1,0 +1,77 @@
+# SLO 기반 레코딩 룰 + 알림 룰
+# 워크로드: URL 단축 서비스(api). 앱이 노출하는 메트릭에 맞춰 작성됨.
+#
+# SLO:
+#   - 가용성(에러율): 99.5%  → 에러버짓 0.5%
+#   - 지연: 리다이렉트/요청 p95 < 300ms
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: mcgp-slo
+  namespace: mcgp
+  labels: { release: kube-prometheus-stack }
+spec:
+  groups:
+    # ── 레코딩 룰: SLI를 미리 계산해 대시보드/알림에서 재사용 ──
+    - name: mcgp.sli
+      interval: 30s
+      rules:
+        - record: mcgp:api_request_rate
+          expr: sum(rate(http_request_duration_seconds_count{namespace="mcgp", service="api"}[5m]))
+        - record: mcgp:api_error_ratio
+          # 분자: 5xx가 0건이면 rate()가 빈 벡터가 되고 sum(빈 벡터)는 0이 아니라 "결과 없음"이라
+          # 전체가 No data가 된다(장애 0인데 대시보드가 빈다). `or vector(0)`로 0을 보장한다.
+          expr: |
+            (sum(rate(http_request_duration_seconds_count{namespace="mcgp", service="api", status=~"5.."}[5m])) or vector(0))
+            /
+            clamp_min(sum(rate(http_request_duration_seconds_count{namespace="mcgp", service="api"}[5m])), 1)
+        - record: mcgp:api_latency_p95
+          expr: histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{namespace="mcgp", service="api"}[5m])))
+        - record: mcgp:cache_hit_ratio
+          expr: |
+            sum(rate(url_cache_hits_total{namespace="mcgp"}[5m]))
+            /
+            clamp_min(sum(rate(url_cache_hits_total{namespace="mcgp"}[5m])) + sum(rate(url_cache_misses_total{namespace="mcgp"}[5m])), 1)
+
+    # ── 알림 룰 ──
+    - name: mcgp.alerts
+      rules:
+        - alert: MCGPApiDown
+          expr: up{namespace="mcgp", service="api"} == 0
+          for: 2m
+          labels: { severity: critical }
+          annotations:
+            summary: "api 타깃 다운 (스크레이프 실패)"
+            description: "2분 이상 api 메트릭 수집 실패. 파드/서비스 상태 확인 필요."
+
+        - alert: MCGPHighErrorRate
+          expr: mcgp:api_error_ratio > 0.01
+          for: 5m
+          labels: { severity: critical }
+          annotations:
+            summary: "5xx 에러율 1% 초과 (SLO 99.5% 위반 위험)"
+            description: "에러버짓을 빠르게 소진 중. DB 장애 등 원인 진단 필요 (runbook 시나리오 A)."
+
+        - alert: MCGPHighLatencyP95
+          expr: mcgp:api_latency_p95 > 0.3
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: "p95 지연 300ms 초과"
+            description: "지연 SLO 위반. 캐시 미스 급증/DB 부하 의심 (runbook 시나리오 B)."
+
+        - alert: MCGPLowCacheHitRatio
+          expr: mcgp:cache_hit_ratio < 0.5
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: "캐시 히트율 50% 미만"
+            description: "Redis 장애 또는 캐시 미동작 가능성. graceful degradation 동작 중일 수 있음."
+
+        - alert: MCGPHigh404Rate
+          expr: sum(rate(url_not_found_total{namespace="mcgp"}[5m])) > 1
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: "존재하지 않는 코드 조회(404) 급증"
+            description: "스캐닝/잘못된 링크 가능성. 비정상 트래픽 여부 확인."

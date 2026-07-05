@@ -1,0 +1,12 @@
+# 이 파일을 terraform.tfvars 로 복사한 뒤 값을 채우세요.
+# terraform.tfvars 는 .gitignore에 등록되어 커밋되지 않습니다.
+
+profile            = "test"
+region             = "ap-northeast-2"
+cluster_name       = "mcgp-aws"
+vpc_cidr           = "10.10.0.0/16"
+kubernetes_version = "1.35"
+node_instance_type = "t3.medium"
+node_desired_size  = 2
+node_min           = 1
+node_max           = 3

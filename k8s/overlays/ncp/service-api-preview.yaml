@@ -1,0 +1,16 @@
+# Blue-Green preview Service — Rollout이 신버전(preview ReplicaSet)으로 셀렉터를 관리한다.
+# metadata label을 app: api 로 두어 observability의 ServiceMonitor(mcgp-api, matchLabels app: api)가
+# 이 Service도 스크레이프하게 한다. 그 결과 preview 파드 메트릭이 service="api-preview" 라벨로 수집되어,
+# AnalysisTemplate이 "신버전만" 대상으로 에러율을 판정할 수 있다.
+# (active Service `api`는 active RS만 가리키므로 두 Service의 엔드포인트 파드는 겹치지 않는다.)
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-preview
+  labels: { app: api }
+spec:
+  selector: { app: api }   # Rollouts가 rollouts-pod-template-hash를 추가해 preview RS로 한정
+  ports:
+    - name: http
+      port: 3000
+      targetPort: 3000

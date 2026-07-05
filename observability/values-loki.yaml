@@ -1,0 +1,14 @@
+# Helm 값: grafana/loki-stack (Loki + Promtail)
+# 단일 바이너리 모드로 가볍게. 로그를 Loki로 수집해 Grafana에서 탐색.
+loki:
+  isDefault: false
+  singleBinary:
+    replicas: 1
+  loki:
+    auth_enabled: false
+    commonConfig:
+      replication_factor: 1
+    storage:
+      type: filesystem
+promtail:
+  enabled: true

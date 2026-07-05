@@ -1,0 +1,26 @@
+# NOTE: 공개 저장소용 플레이스홀더입니다.
+# ArgoCD Git repo 자격증명(SealedSecret). 실제 암호문은 포함하지 않습니다.
+# 사용 시 kubeseal로 직접 생성하세요 (password에는 GitHub PAT 등):
+#   kubectl create secret generic repo-mcgp -n argocd \
+#     --from-literal=type=git --from-literal=url=<REPO_URL> \
+#     --from-literal=username=<OWNER> --from-literal=password=<PAT> \
+#     --dry-run=client -o yaml \
+#   | kubeseal --format yaml --cert pub-cert.pem > repo-mcgp-sealed-ncp.yaml
+---
+apiVersion: bitnami.com/v1alpha1
+kind: SealedSecret
+metadata:
+  name: repo-mcgp
+  namespace: argocd
+spec:
+  encryptedData:
+    password: <SEALED_CIPHERTEXT>
+    type: <SEALED_CIPHERTEXT>
+    url: <SEALED_CIPHERTEXT>
+    username: <SEALED_CIPHERTEXT>
+  template:
+    metadata:
+      labels:
+        argocd.argoproj.io/secret-type: repository
+      name: repo-mcgp
+      namespace: argocd

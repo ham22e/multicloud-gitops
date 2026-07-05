@@ -1,0 +1,90 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: mcgp
+
+  # Blue-Green(api): base의 api Deployment를 제거(아래 patch)하고 Rollout으로 대체
+resources:
+- ../../base
+- sealed-secret.yaml
+- ghcr-pull-sealed.yaml
+- rollout-api.yaml
+- service-api-preview.yaml
+- analysis-template.yaml
+
+# 클라우드별 차이만 패치
+  # 1) ConfigMap: 클라우드 식별자 + 인그레스 호스트
+
+  # 2) base의 api Deployment 제거 → Rollout으로 대체 (rollout-api.yaml)
+
+  # 3) Ingress: NCP ALB Ingress Controller(`ingressClassName: alb`, alb.ingress.kubernetes.io/*)
+  #    NCP Load Balancer는 이 Ingress를 ArgoCD가 sync하면 ALB Ingress Controller가 프로비저닝한다.
+  #    TLS는 cert-manager가 아니라 NCP Certificate Manager에 미리 올린 인증서를
+  #    `ssl-certificate-no`(예: <SSL_CERT_NO>)로 참조해 ALB에서 종단한다.
+  #    NOTE: ssl-certificate-no 값은 본인 NCP 계정의 인증서 번호로 교체할 것.
+
+  # 4) frontend Service: NCP ALB Ingress Controller는 노드+NodePort로 타깃을 등록하므로
+  #    백엔드 Service가 NodePort여야 한다. ClusterIP면 nodePort=0으로 타깃그룹이 비어
+  #    ALB가 503을 반환한다. (AWS는 target-type: ip라 ClusterIP로 동작 → 이 패치는 NCP 전용.)
+patches:
+- patch: |-
+    - { op: replace, path: /data/CLOUD_PROVIDER, value: ncp }
+    - { op: replace, path: /data/BASE_URL, value: "https://ncp.example.com" }
+  target:
+    kind: ConfigMap
+    name: app-config
+- patch: |-
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: api
+    $patch: delete
+  target:
+    group: apps
+    kind: Deployment
+    name: api
+    version: v1
+- patch: |-
+    apiVersion: networking.k8s.io/v1
+    kind: Ingress
+    metadata:
+      name: mcgp
+      annotations:
+        alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80},{"HTTPS":443}]'
+        alb.ingress.kubernetes.io/ssl-certificate-no: "<SSL_CERT_NO>"
+        alb.ingress.kubernetes.io/ssl-redirect: "443"
+    spec:
+      ingressClassName: alb
+      rules:
+        - host: ncp.example.com
+          http:
+            paths:
+              - path: /
+                pathType: Prefix
+                backend:
+                  service:
+                    name: frontend
+                    port: { number: 80 }
+- patch: |-
+    apiVersion: v1
+    kind: Service
+    metadata:
+      name: frontend
+    spec:
+      type: NodePort
+  target:
+    kind: Service
+    name: frontend
+    version: v1
+
+# CI(GitHub Actions)가 아래 태그를 커밋 SHA로 자동 갱신 (target=ncp/both 시)
+# 논리명 mcgp-api 는 base의 worker/frontend Deployment와 Rollout(api) 모두에 적용된다.
+images:
+- name: mcgp-api
+  newName: ghcr.io/OWNER/mcgp-api
+  newTag: latest
+- name: mcgp-frontend
+  newName: ghcr.io/OWNER/mcgp-frontend
+  newTag: latest
+- name: mcgp-worker
+  newName: ghcr.io/OWNER/mcgp-worker
+  newTag: latest
